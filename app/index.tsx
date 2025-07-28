@@ -1,7 +1,6 @@
 import CloudsShader from "@/components/CloudsShader";
 import { Buffer } from "buffer";
 import * as FileSystem from "expo-file-system";
-import * as Pitchfinder from "pitchfinder";
 import React, { useRef, useState } from "react";
 import {
   PermissionsAndroid,
@@ -44,6 +43,12 @@ const float32ArrayFromPCMBinaryBuffer = (b64EncodedBuffer: string) => {
   return float32Array;
 };
 
+function rms(frame: Float32Array) {
+  let sum = 0;
+  for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+  return Math.sqrt(sum / frame.length);
+}
+
 const SpeechToTextScreen = () => {
   const {
     isGenerating,
@@ -69,29 +74,12 @@ const SpeechToTextScreen = () => {
   const [audioUrl, setAudioUrl] = useState("");
   const audioBuffer = useRef<number[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
-  const velocity = useRef(0.0);
-
-  function rms(frame: Float32Array) {
-    let sum = 0;
-    for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
-    return Math.sqrt(sum / frame.length);
-  }
-
-  function rmsToDbFS(rmsVal: number) {
-    return 20 * Math.log10(rmsVal || 1e-10);
-  }
-
-  function rmsToMidiVelocity(rmsVal: number) {
-    return Math.round(Math.min(1, rmsVal) * 127);
-  }
+  const volume = useRef(0.0);
 
   const onChunk = (data: string) => {
     const float32Chunk = float32ArrayFromPCMBinaryBuffer(data);
-    velocity.current = rmsToMidiVelocity(rms(float32Chunk));
-    const detectPitch = Pitchfinder.YIN({ sampleRate: 16000 });
+    volume.current = rms(float32Chunk);
     if (float32Chunk.length === 0) return;
-    const pitch = detectPitch(float32Chunk);
-    // console.log(`Velocity: ${velocity.current}`);
     audioBuffer.current?.push(...float32Chunk);
   };
 
@@ -179,7 +167,7 @@ const SpeechToTextScreen = () => {
         />
         <View style={styles.shaderContainer}>
           <CloudsShader
-            velocity={velocity}
+            volume={volume}
             width={styles.shaderContainer.width}
             height={styles.shaderContainer.height}
           />

@@ -1,0 +1,48 @@
+/* ─────────────────────────── Equaliser Shader “Knobs” ───────────────────────────
+   Each constant below has a one‑line explanation so you can tune the effect
+   without digging into the shader.  Suggested ranges are guidelines, not rules.
+*/
+
+// ── Render quality & speed ───────────────────────────────────────────────────
+const MAX_ITERATIONS = 90; // Ray‑march steps: ↑ sharper, ↓ faster   (30‑200)
+const MARCH_SIZE = 0.05; // Step length:    ↓ sharper, ↑ faster   (0.05‑0.15)
+const DITHERING = true; // Adds subtle noise to hide colour bands
+
+// ── Sun / lighting ───────────────────────────────────────────────────────────
+const SUN_DIRECTION = d.vec3f(1.0, 0.0, 0.0); // Light vector (x,y,z); (1,0,0)=from right
+const SUN_INTENSITY = 1.0; // Brightness of sun light               (0.01‑1)
+const ANGLE_DISTORTION = 0.9; // “Fisheye” strength (ray bend)          (0.1‑3)
+const LIGHT_ABSORBTION = 1.5; // How quickly light fades in cloud       (0‑1)
+
+// ── Colour palette ───────────────────────────────────────────────────────────
+const COLOR_ONE = d.vec3f(0.05, 0.1, 0.75); // Base hues (RGB 0‑1)
+const COLOR_TWO = d.vec3f(0.3, 0.62, 0.41);
+const COLOR_THREE = d.vec3f(0.55, 0.61, 0.74);
+const COLOR_FOUR = d.vec3f(1.0, 1.0, 0.85);
+const COLOR_SCALE = 0.9; // Frequency of colour bands              (0.01‑1)
+const COLOR_SCALE_MULTIPLIER = 0.1; // How fast that frequency ramps          (0.01‑1)
+const COLOR_DENSITY = 0.1; // opacity of colour         (0.01‑1)
+
+// ── Primary cloud volume (deformed sphere) ───────────────────────────────────
+const SPHERE_VECTOR_OF_CHANGE = d.vec3f(1.0, 1.0, 1.0); // Drift direction over time
+const SPHERE_DEFORMATION_SCALE = 0.1; // Bump amplitude                      (0‑1)
+const TOP_BOUND_OF_DEFORMATION_SCALE = 0.7; // Safety cap for bumps
+const SPHERE_SECONDARY_DEFORMATION_THICKNESS = 0.4; // FBM thickness           (0‑2)
+const SPHERE_NUMBER_OF_SECONDARY_DEFORMATIONS = 0.1; // Extra FBM octaves      (0‑5)
+const SPHERE_RADIUS = 1.5; // Base radius of hollow sphere          (0.5‑2)
+const SPHERE_THICKNESS = 0.08; // Shell thickness (0 = solid)
+
+// ── Optional secondary deformation layer ─────────────────────────────────────
+const ADDITIONAL_LAYER_OF_DEFORMATIONS = true; // Toggle second shape layer
+const ABS_IN_FORMULA = true; // Mirror negative noise into bumps
+const NOISE_IS_ADDED = false; // Invert noise: holes vs. bumps
+const ADD_LAYER_VECTOR_OF_CHANGE = d.vec3f(0.0, 0.0, 2.0); // Drift vector
+const ADD_LAYER_DEFORMATION_SCALE = 1.0; // Bump strength                    (0‑1)
+const ADD_LAYER_TOP_BOUND_OF_DEFORMATION_SCALE = 1.0; // Cap for bump strength
+const ADD_LAYER_SECONDARY_DEFORMATION_THICKNESS = 0.5; // FBM thickness       (0.01‑1)
+const ADD_LAYER_NUMBER_OF_SECONDARY_DEFORMATIONS = 2.0; // Extra octaves      (0‑5)
+
+// ── External volume control & smoothing ──────────────────────────────────────
+const VOLUME_MULTIPLIER = 2.0; // Scales props.volume influence         (0.1‑2)
+const SMOOTH_CONST = 0.1; // Smoothing time‑constant               (0.01‑0.3)
+const ALPHA = 0.016 / (0.016 + SMOOTH_CONST); // Derived blend factor; edit via SMOOTH_CONST
