@@ -1,4 +1,6 @@
+import { bubbleSchema } from "@/assets/bindGroupLayouts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Dimensions } from "react-native";
 import { Canvas, useDevice, useGPUContext } from "react-native-wgpu";
 import tgpu, {
   Render,
@@ -17,46 +19,46 @@ import { noiseTexture } from "../assets/noiseTexture";
 */
 
 // ── Render quality & speed ───────────────────────────────────────────────────
-const MAX_ITERATIONS = 90; // Ray‑march steps: ↑ sharper, ↓ faster   (30‑200)
-const MARCH_SIZE = 0.1; // Step length:    ↓ sharper, ↑ faster   (0.05‑0.15)
+const METERS_DEPTH = 4.0; // Ray‑march steps: ↑ sharper, ↓ faster   (30‑200)
+const STEP_LENGTH = 0.04; // Step length:    ↓ sharper, ↑ faster   (0.05‑0.15)
+const VARYING_STEP_LENGTH = false; // Vary step length to reduce banding
+const MIN_STEP = STEP_LENGTH * 0.5;
+const MAX_STEP = STEP_LENGTH * 1.5;
+
 const DITHERING = true; // Adds subtle noise to hide colour bands
 
 // ── Sun / lighting ───────────────────────────────────────────────────────────
-const SUN_DIRECTION = d.vec3f(1.0, 0.0, 0.0); // Light vector (x,y,z); (1,0,0)=from right
-const SUN_INTENSITY = 1.0; // Brightness of sun light               (0.01‑1)
-const ANGLE_DISTORTION = 1.2; // “Fisheye” strength (ray bend)          (0.1‑3)
-const LIGHT_ABSORBTION = 1.5; // How quickly light fades in cloud       (0‑1)
+const ANGLE_DISTORTION = 0.7; // “Fisheye” strength (ray bend)          (0.1‑3)
+const LIGHT_ABSORBTION = 0.8; // How quickly light fades in cloud       (0‑1)
 
 // ── Colour palette ───────────────────────────────────────────────────────────
-const COLOR_ONE = d.vec3f(0.05, 0.1, 0.75); // Base hues (RGB 0‑1)
-const COLOR_TWO = d.vec3f(0.3, 0.62, 0.41);
-const COLOR_THREE = d.vec3f(0.55, 0.61, 0.74);
-const COLOR_FOUR = d.vec3f(1.0, 1.0, 0.85);
-const COLOR_SCALE = 0.9; // Frequency of colour bands              (0.01‑1)
-const COLOR_SCALE_MULTIPLIER = 0.1; // How fast that frequency ramps          (0.01‑1)
-const COLOR_DENSITY = 0.05; // opacity of colour         (0.01‑1)
+const COLOR_ONE = d.vec3f(0.19, 0.12, 0.9); // Base hues (RGB 0‑1)
+const COLOR_TWO = d.vec3f(0.64, 0.91, 0.79);
+const COLOR_THREE = d.vec3f(0.44, 0.72, 0.0);
+const COLOR_FOUR = d.vec3f(0.62, 0.67, 0.0);
+const COLOR_DENSITY = 0.03; // opacity of colour         (0.01‑1)
+const COLOR_MULTIPLIER = 20.0; // How quickly colours change (0.1‑1)
+
+const SCALE = 0.04;
+const SCALE_MULTIPLIER = 1.0;
+const FACTOR = 2.5;
+const IS_OPTIMISED = true;
+const NUMBER_OF_OCTAVES = 2;
+const SHIFT_VECTOR = d.vec3f(0.3, 0.2, 0.4);
 
 // ── Primary cloud volume (deformed sphere) ───────────────────────────────────
-const SPHERE_VECTOR_OF_CHANGE = d.vec3f(2, 0.0, 0.0); // Drift direction over time
-const SPHERE_DEFORMATION_SCALE = 0.2; // Bump amplitude                      (0‑1)
-const TOP_BOUND_OF_DEFORMATION_SCALE = 0.9; // Safety cap for bumps
-const SPHERE_SECONDARY_DEFORMATION_THICKNESS = 0.4; // FBM thickness           (0‑2)
-const SPHERE_NUMBER_OF_SECONDARY_DEFORMATIONS = 0.1; // Extra FBM octaves      (0‑5)
-const SPHERE_RADIUS = 1.5; // Base radius of hollow sphere          (0.5‑2)
-const SPHERE_THICKNESS = 0.1; // Shell thickness (0 = solid)
+const SPHERE_RADIUS = 1.4; // Base radius of hollow sphere          (0.5‑2)
+const SPHERE_THICKNESS = 0.05; // Shell thickness (0 = solid)
+const SPHERE_NOISE_MULTIPLIER = 3.0; // How much noise is added to the shape (0.01‑0.5)
 
 // ── Optional secondary deformation layer ─────────────────────────────────────
 const ADDITIONAL_LAYER_OF_DEFORMATIONS = true; // Toggle second shape layer
 const ABS_IN_FORMULA = true; // Mirror negative noise into bumps
-const NOISE_IS_ADDED = false; // Invert noise: holes vs. bumps
-const ADD_LAYER_VECTOR_OF_CHANGE = d.vec3f(1.0, 0.0, 0.0); // Drift vector
-const ADD_LAYER_DEFORMATION_SCALE = 0.3; // Bump strength                    (0‑1)
-const ADD_LAYER_TOP_BOUND_OF_DEFORMATION_SCALE = 0.3; // Cap for bump strength
-const ADD_LAYER_SECONDARY_DEFORMATION_THICKNESS = 0.4; // FBM thickness       (0.01‑1)
-const ADD_LAYER_NUMBER_OF_SECONDARY_DEFORMATIONS = 5.0; // Extra octaves      (0‑5)
+const NOISE_IS_ADDED = true; // Invert noise: holes vs. bumps
+const ADD_NOISE_MULTIPLIER = 1.0; // How much noise is added to the shape (0.01‑0.5)
 
 // ── External volume control & smoothing ──────────────────────────────────────
-const VOLUME_MULTIPLIER = 2.0; // Scales props.volume influence         (0.1‑2)
+const VOLUME_MULTIPLIER = 5.0; // Scales props.volume influence         (0.1‑2)
 const SMOOTH_CONST = 0.1; // Smoothing time‑constant               (0.01‑0.3)
 const ALPHA = 0.016 / (0.016 + SMOOTH_CONST); // Derived blend factor; edit via SMOOTH_CONST
 
@@ -78,9 +80,10 @@ const mainVertex = tgpu["~unstable"].vertexFn({
   return Out(vec4f(pos[in.vertexIndex], 0.0, 1.0), uv[in.vertexIndex]);
 }`;
 
-export default function CloudsShader(props: any) {
+export default function Equaliser(props: any) {
   const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
   const { device = null } = useDevice();
+  const { width, height } = Dimensions.get("window");
   const root = useMemo(
     () => (device ? tgpu.initFromDevice({ device }) : null),
     [device]
@@ -88,7 +91,6 @@ export default function CloudsShader(props: any) {
   const { ref, context } = useGPUContext();
   const time = useMemo(() => root?.createUniform(d.f32) ?? null, [root]);
   const pipelineRef = useRef<GPURenderPipeline | null>(null);
-  const { width, height } = props;
   const w = useMemo(() => root?.createUniform(d.f32) ?? null, [root]);
   const h = useMemo(() => root?.createUniform(d.f32) ?? null, [root]);
   const volume = useMemo(() => root?.createUniform(d.f32) ?? null, [root]);
@@ -137,7 +139,14 @@ export default function CloudsShader(props: any) {
   useEffect(() => {
     if (!root || !device || !context) return;
     if (!imageTexture) return;
-    if (w === null || h === null || time === null) return;
+    if (
+      w === null ||
+      h === null ||
+      time === null ||
+      volume === null ||
+      props.equaliserData === null
+    )
+      return;
     w.write(width);
     h.write(height);
 
@@ -153,7 +162,10 @@ export default function CloudsShader(props: any) {
     const sampler = tgpu["~unstable"].sampler({
       magFilter: "linear",
       minFilter: "linear",
+      mipmapFilter: "linear",
     });
+
+    const bubble = root.createUniform(bubbleSchema);
 
     const hash31 = tgpu.fn(
       [d.vec3f],
@@ -161,7 +173,7 @@ export default function CloudsShader(props: any) {
     )((p) => {
       const k = d.vec3f(17.0, 59.4, 15.0);
       const m = 43758.5453123;
-      return std.fract(std.mul(std.sin(std.dot(p, k)), m));
+      return std.fract(std.mul(std.cos(std.dot(p, k)), m));
     });
 
     const fade = tgpu.fn(
@@ -203,18 +215,43 @@ export default function CloudsShader(props: any) {
       return std.sub(std.mul(std.mix(y0, y1, f0.z), 2.0), 1.0);
     });
 
-    const fbm = tgpu.fn(
-      [d.vec3f, d.vec3f, d.f32, d.f32, d.f32],
+    const noise = tgpu.fn(
+      [d.vec3f],
       d.f32
-    )((p, pos, scl, mlt, fctr) => {
+    )((x) => {
+      let p = std.floor(x);
+      let f = fade(std.fract(x));
+
+      let uv = std.add(
+        std.add(p.xy, std.mul(d.vec2f(37.0, 239.0), d.vec2f(p.z, p.z))),
+        f.xy
+      );
+      let tex = std.textureSampleLevel(
+        sampledView,
+        sampler,
+        std.fract(std.div(std.add(uv, d.vec2f(0.5, 0.5)), 256.0)),
+        0.0
+      ).yx;
+
+      return std.mix(tex.x, tex.y, f.z) * 2.0 - 1.0;
+    });
+
+    const fbm = tgpu.fn(
+      [d.vec3f, d.vec3f, d.f32, d.f32, d.f32, d.u32, d.i32],
+      d.f32
+    )((p, pos, scl, mlt, fctr, isOptimised, iCount) => {
       let q = std.add(p, pos);
       let f = d.f32(0.0);
       let scale = d.f32(scl);
       if (scale < 0.0) scale = 0.0;
       let factor = d.f32(fctr);
 
-      for (let i = 0; i < 3.0; i++) {
-        f += valueNoise(q) * scale;
+      for (let i = 0; i < iCount; i++) {
+        if (isOptimised) {
+          f += noise(q) * scale;
+        } else {
+          f += valueNoise(q) * scale;
+        }
         q = std.mul(q, factor);
         scale *= mlt;
         factor += 0.5;
@@ -223,30 +260,15 @@ export default function CloudsShader(props: any) {
     });
 
     const sdHollowSphere = tgpu.fn(
-      [d.vec3f, d.f32, d.f32],
+      [d.vec3f, d.f32, d.f32, d.f32],
       d.f32
-    )((p, er, ir) => {
-      let vol = d.f32(volume.$) * VOLUME_MULTIPLIER;
-      let fbmScale = std.clamp(
-        SPHERE_DEFORMATION_SCALE + vol,
-        SPHERE_DEFORMATION_SCALE,
-        TOP_BOUND_OF_DEFORMATION_SCALE
-      );
+    )((p, er, ir, fbmVal) => {
+      let vol = d.f32(volume.$) * bubble.$.volumeMultiplier;
       return (
         std.abs(
           std.length(p) -
             er -
-            fbm(
-              p,
-              d.vec3f(
-                time.$ * SPHERE_VECTOR_OF_CHANGE.x,
-                time.$ * SPHERE_VECTOR_OF_CHANGE.y,
-                time.$ * SPHERE_VECTOR_OF_CHANGE.z
-              ),
-              fbmScale,
-              SPHERE_SECONDARY_DEFORMATION_THICKNESS,
-              SPHERE_NUMBER_OF_SECONDARY_DEFORMATIONS
-            )
+            (vol + 1.0) * bubble.$.sphereNoiseMultiplier * fbmVal
         ) - ir
       );
     });
@@ -255,10 +277,10 @@ export default function CloudsShader(props: any) {
       [d.f32],
       d.vec3f
     )((t) => {
-      let a = COLOR_ONE;
-      let b = COLOR_TWO;
-      let c = COLOR_THREE;
-      let e = COLOR_FOUR;
+      let a = bubble.$.colorOne;
+      let b = bubble.$.colorTwo;
+      let c = bubble.$.colorThree;
+      let e = bubble.$.colorFour;
       return std.add(
         a,
         std.mul(b, std.cos(std.mul(6.28318, std.add(std.mul(c, t), e))))
@@ -266,85 +288,79 @@ export default function CloudsShader(props: any) {
     });
 
     const scene = tgpu.fn(
-      [d.vec3f],
+      [d.vec3f, d.f32],
       d.f32
-    )((p) => {
-      let sphere = sdHollowSphere(p, SPHERE_RADIUS, SPHERE_THICKNESS);
-      if (ADDITIONAL_LAYER_OF_DEFORMATIONS) {
-        let vol = d.f32(volume.$) * VOLUME_MULTIPLIER;
-        let fbmScale = std.clamp(
-          ADD_LAYER_DEFORMATION_SCALE + vol,
-          ADD_LAYER_DEFORMATION_SCALE,
-          ADD_LAYER_TOP_BOUND_OF_DEFORMATION_SCALE
-        );
-        let f = fbm(
-          p,
-          d.vec3f(
-            time.$ * ADD_LAYER_VECTOR_OF_CHANGE.x,
-            time.$ * ADD_LAYER_VECTOR_OF_CHANGE.y,
-            time.$ * ADD_LAYER_VECTOR_OF_CHANGE.z
-          ),
-          fbmScale,
-          ADD_LAYER_SECONDARY_DEFORMATION_THICKNESS,
-          ADD_LAYER_NUMBER_OF_SECONDARY_DEFORMATIONS
-        );
-        if (ABS_IN_FORMULA) f = std.abs(f);
-        if (NOISE_IS_ADDED) f = -f;
+    )((p, fbmVal) => {
+      let sphere = sdHollowSphere(
+        p,
+        bubble.$.sphereRadius,
+        bubble.$.sphereThickness,
+        fbmVal
+      );
+      if (bubble.$.additionalLayerOfDeformations) {
+        let vol = d.f32(volume.$) * bubble.$.volumeMultiplier;
+        let f = bubble.$.addNoiseMultiplier * fbmVal * (1.0 + vol);
+        if (bubble.$.absInFormula) f = std.abs(f);
+        if (bubble.$.noiseIsAdded) f = -f;
         return -sphere - f;
       }
       return -sphere;
-      // return -sphere;
     });
 
     const raymarch = tgpu.fn(
-      [d.vec3f, d.vec3f, d.vec3f],
+      [d.vec3f, d.vec3f],
       d.vec4f
-    )((ro, rd, sunDirection) => {
+    )((ro, rd) => {
       let res = d.vec4f(0.0, 0.0, 0.0, 0.0);
-      let transparency = 0.0;
       let hash = hash31(rd);
+
       let depth = d.f32(0.0);
-      depth = MARCH_SIZE;
-      if (DITHERING) depth *= hash;
-      for (let i = 0; i < MAX_ITERATIONS; i++) {
+      depth = bubble.$.stepLength;
+      if (bubble.$.dithering) {
+        let hash = hash31(rd);
+        depth *= hash;
+      }
+
+      let fbmVal = d.f32(0.0);
+      let step = bubble.$.stepLength;
+
+      for (let i = 0; depth < bubble.$.metersDepth; i++) {
         let p = std.add(ro, std.mul(rd, depth));
-        let density = std.clamp(scene(p), 0.0, 1.0);
+        fbmVal = fbm(
+          p,
+          d.vec3f(
+            bubble.$.shiftVector.x * time.$,
+            bubble.$.shiftVector.y * time.$,
+            bubble.$.shiftVector.z * time.$
+          ),
+          bubble.$.scale,
+          bubble.$.scaleMultiplier,
+          bubble.$.factor,
+          bubble.$.isOptimised,
+          bubble.$.numberOfOctaves
+        );
+        let density = std.clamp(scene(p, fbmVal), 0.0, 1.0);
+        if (bubble.$.varyingStepLength)
+          step = std.mix(
+            bubble.$.maxStep,
+            bubble.$.minStep,
+            smoothstep(0.0, 0.2, density)
+          );
         if (density > 0.0) {
-          let diffuse = std.clamp(
-            scene(p) - scene(std.add(p, sunDirection)),
-            0.0,
-            1.0
-          );
-          diffuse = std.mix(0.0, 1.0, diffuse);
-          let lin = std.add(
-            std.mul(d.vec3f(1.0, 1.0, 1.0), 1.0),
-            std.mul(d.vec3f(1.0, 1.0, 1.0), diffuse * SUN_INTENSITY)
-          );
-          let pal = palette(
-            fbm(
-              p,
-              d.vec3f(0.0, 0.0, time.$),
-              COLOR_SCALE,
-              COLOR_SCALE_MULTIPLIER,
-              2.0
-            )
-          );
-          let color = d.vec4f(pal.x, pal.y, pal.z, COLOR_DENSITY);
-          color = d.vec4f(
-            color.x * lin.x,
-            color.y * lin.y,
-            color.z * lin.z,
-            color.w
-          );
+          let pal = palette(bubble.$.colorMultiplier * fbmVal);
+          let color = d.vec4f(pal.x, pal.y, pal.z, bubble.$.colorDensity);
           color = d.vec4f(
             color.x * color.w,
             color.y * color.w,
             color.z * color.w,
             color.w
           );
-          res = std.add(res, std.mul(color, LIGHT_ABSORBTION - res.w));
+          res = std.add(res, std.mul(color, bubble.$.lightAbsorbtion - res.w));
         }
-        depth += MARCH_SIZE;
+        if (res.w > 0.95) {
+          break;
+        }
+        depth += step;
       }
       return res;
     });
@@ -356,29 +372,11 @@ export default function CloudsShader(props: any) {
       {
         let new_uv = std.mul(std.sub(uv, 0.5), 2.0);
         new_uv = d.vec2f(new_uv.x, new_uv.y * (h.$ / w.$));
-        let sunDirection = std.normalize(SUN_DIRECTION);
-        let ro = d.vec3f(0.0, 0.0, -3.0);
+        let ro = d.vec3f(0.0, 0.0, -2.2);
         let rd = std.normalize(
-          d.vec3f(new_uv.x, new_uv.y, 1.0 * ANGLE_DISTORTION)
+          d.vec3f(new_uv.x, new_uv.y, 1.0 * bubble.$.angleDistortion)
         );
-        let sun = std.clamp(std.dot(rd, sunDirection), 0.0, 1.0);
-
-        //for rotation effect
-        // let angle = time.$ * 0.2;
-        // let cosA = std.cos(angle);
-        // let sinA = std.sin(angle);
-        // let px = ro.x;
-        // let py = ro.y;
-        // let pz = ro.z;
-        // let rotatedX = px * cosA - pz * sinA;
-        // let rotatedZ = px * sinA + pz * cosA;
-        // let rotatedDirection = std.normalize(
-        //   d.vec3f(rd.x * cosA - rd.z * sinA, rd.y, rd.z * cosA + rd.x * sinA)
-        // );
-        // let p_rotated = d.vec3f(rotatedX, py, rotatedZ);
-
-        let res = raymarch(ro, rd, sunDirection);
-        // let res = raymarch(p_rotated, rotatedDirection, sunDirection);
+        let res = raymarch(ro, rd);
         return d.vec4f(res);
       }
     });
@@ -390,16 +388,46 @@ export default function CloudsShader(props: any) {
 
     let startTime = performance.now();
     let frameId: number;
+    console.log(props.equaliserData.current);
 
     const render = () => {
       const timestamp = (performance.now() - startTime) / 1000;
       if (timestamp > 500.0) {
         startTime = performance.now();
       }
-      if (volume) {
-        volume.write(smoothFunction(props.volume.current));
-      }
+      volume.write(smoothFunction(props.volume.current));
       time.write(timestamp);
+      // let scale = props.equaliserData?.current?.scale || SCALE;
+      bubble.write({
+        metersDepth: d.f32(METERS_DEPTH),
+        stepLength: d.f32(STEP_LENGTH),
+        varyingStepLength: d.u32(VARYING_STEP_LENGTH),
+        minStep: d.f32(MIN_STEP),
+        maxStep: d.f32(MAX_STEP),
+        dithering: d.u32(DITHERING),
+        angleDistortion: d.f32(ANGLE_DISTORTION),
+        lightAbsorbtion: d.f32(LIGHT_ABSORBTION),
+        colorOne: d.vec3f(COLOR_ONE),
+        colorTwo: d.vec3f(COLOR_TWO),
+        colorThree: d.vec3f(COLOR_THREE),
+        colorFour: d.vec3f(COLOR_FOUR),
+        colorDensity: d.f32(COLOR_DENSITY),
+        colorMultiplier: d.f32(COLOR_MULTIPLIER),
+        scale: d.f32(props.equaliserData.current.scale),
+        scaleMultiplier: d.f32(SCALE_MULTIPLIER),
+        factor: d.f32(FACTOR),
+        isOptimised: d.u32(IS_OPTIMISED),
+        numberOfOctaves: d.u32(NUMBER_OF_OCTAVES),
+        shiftVector: d.vec3f(SHIFT_VECTOR),
+        sphereRadius: d.f32(SPHERE_RADIUS),
+        sphereThickness: d.f32(SPHERE_THICKNESS),
+        sphereNoiseMultiplier: d.f32(SPHERE_NOISE_MULTIPLIER),
+        additionalLayerOfDeformations: d.u32(ADDITIONAL_LAYER_OF_DEFORMATIONS),
+        absInFormula: d.u32(ABS_IN_FORMULA),
+        noiseIsAdded: d.u32(NOISE_IS_ADDED),
+        addNoiseMultiplier: d.f32(ADD_NOISE_MULTIPLIER),
+        volumeMultiplier: d.f32(VOLUME_MULTIPLIER),
+      });
 
       const view = context.getCurrentTexture().createView();
 
@@ -422,7 +450,17 @@ export default function CloudsShader(props: any) {
       cancelAnimationFrame(frameId);
       // root.destroy();
     };
-  }, [device, context, imageTexture]);
+  }, [
+    device,
+    context,
+    imageTexture,
+    root,
+    w,
+    h,
+    time,
+    volume,
+    props.equaliserData,
+  ]);
 
   return <Canvas ref={ref} style={{ width: "100%", height: "100%" }} />;
 

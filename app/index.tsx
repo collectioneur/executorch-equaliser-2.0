@@ -1,6 +1,8 @@
-import CloudsShader from "@/components/CloudsShader";
+import { BubbleData, bubbleData } from "@/assets/bindGroupLayouts";
+import Equaliser from "@/components/Equaliser";
 import { Buffer } from "buffer";
 import * as FileSystem from "expo-file-system";
+import { Settings } from "lucide-react-native";
 import React, { useRef, useState } from "react";
 import {
   PermissionsAndroid,
@@ -16,6 +18,7 @@ import DeviceInfo from "react-native-device-info";
 import { useSpeechToText } from "react-native-executorch";
 import LiveAudioStream from "react-native-live-audio-stream";
 import SWMIcon from "../assets/swm_icon.svg";
+import EqualiserOptionsModal from "../components/EqualiserOptionsModal";
 import InputPrompt from "../components/TextInputModal";
 
 const audioStreamOptions = {
@@ -74,6 +77,13 @@ const SpeechToTextScreen = () => {
   const [audioUrl, setAudioUrl] = useState("");
   const audioBuffer = useRef<number[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
+  const equaliserData = useRef<BubbleData>(bubbleData);
+
+  const [optionsAreOpened, setOptionsAreOpened] = useState(false);
+  const openOptions = () => {
+    setOptionsAreOpened(true);
+  };
+
   const volume = useRef(0.0);
 
   const onChunk = (data: string) => {
@@ -119,7 +129,12 @@ const SpeechToTextScreen = () => {
     <>
       <SafeAreaView style={styles.mainContainer}>
         <View style={styles.topContainer}>
-          <SWMIcon width={80} height={80} />
+          <View style={styles.navContainer}>
+            <SWMIcon width={80} height={80} />
+            <TouchableOpacity onPress={openOptions}>
+              <Settings size={30} color="#071576" />
+            </TouchableOpacity>
+          </View>
           <Text style={styles.topContainerText}>
             {"React Native ExecuTorch"}
           </Text>
@@ -165,13 +180,6 @@ const SpeechToTextScreen = () => {
           onChangeText={setAudioUrl}
           value={audioUrl}
         />
-        <View style={styles.shaderContainer}>
-          <CloudsShader
-            volume={volume}
-            width={styles.shaderContainer.width}
-            height={styles.shaderContainer.height}
-          />
-        </View>
         <View style={styles.iconsContainer}>
           <View
             style={[
@@ -232,6 +240,19 @@ const SpeechToTextScreen = () => {
           </View>
         </View>
       </SafeAreaView>
+      <View style={styles.shaderContainer}>
+        <Equaliser
+          volume={volume}
+          width={styles.shaderContainer.width}
+          height={styles.shaderContainer.height}
+          equaliserData={equaliserData}
+        />
+      </View>
+      <EqualiserOptionsModal
+        isVisible={optionsAreOpened}
+        onClose={() => setOptionsAreOpened(false)}
+        equaliserData={equaliserData}
+      />
     </>
   );
 };
@@ -247,12 +268,24 @@ const styles = StyleSheet.create({
     width: "75%",
     borderRadius: 20,
   },
-  shaderContainer: {
-    width: 300,
-    height: 300,
-    overflow: "hidden",
+  navContainer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+    paddingHorizontal: 16,
     marginBottom: 20,
-    marginTop: 20,
+  },
+  shaderContainer: {
+    overflow: "hidden",
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    top: 0,
+    width: "100%",
+    height: "100%",
+    zIndex: -1,
     backgroundColor: "transparent",
   },
   imageContainer: {
@@ -270,7 +303,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginBottom: 20,
-    backgroundColor: "white",
+    backgroundColor: "transparent",
   },
   recordingButtonWrapper: {
     flex: 1,
@@ -303,7 +336,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   transcriptionContainer: {
-    flex: 1,
+    flex: 7,
     paddingTop: 80,
     width: "90%",
   },
