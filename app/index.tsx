@@ -1,5 +1,5 @@
-import { BubbleData, bubbleData } from "@/assets/bindGroupLayouts";
-import Equaliser from "@/components/Equaliser";
+import { bubbleData } from "@/assets/data/bubblePresets";
+import { BubbleData } from "@/assets/types/bubbleTypes";
 import { Buffer } from "buffer";
 import * as FileSystem from "expo-file-system";
 import { Settings } from "lucide-react-native";
@@ -21,6 +21,7 @@ import SWMIcon from "../assets/swm_icon.svg";
 import EqualiserOptionsModal from "../components/EqualiserOptionsModal";
 import InputPrompt from "../components/TextInputModal";
 
+import Equaliser from "../components/Equaliser";
 const audioStreamOptions = {
   sampleRate: 16000,
   channels: 1,
@@ -77,7 +78,7 @@ const SpeechToTextScreen = () => {
   const [audioUrl, setAudioUrl] = useState("");
   const audioBuffer = useRef<number[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
-  const equaliserData = useRef<BubbleData>(bubbleData);
+  const equaliserData = useRef<BubbleData>(bubbleData[0]);
 
   const [optionsAreOpened, setOptionsAreOpened] = useState(false);
   const openOptions = () => {
@@ -202,7 +203,6 @@ const SpeechToTextScreen = () => {
                 }
               }}
             >
-              {" "}
               <Text style={[styles.recordingButtonText, styles.font13]}>
                 TRANSCRIBE FROM URL
               </Text>
@@ -241,18 +241,22 @@ const SpeechToTextScreen = () => {
         </View>
       </SafeAreaView>
       <View style={styles.shaderContainer}>
-        <Equaliser
-          volume={volume}
-          width={styles.shaderContainer.width}
-          height={styles.shaderContainer.height}
+        {equaliserData.current && (
+          <Equaliser
+            volume={volume}
+            width={styles.shaderContainer.width}
+            height={styles.shaderContainer.height}
+            equaliserData={equaliserData}
+          />
+        )}
+      </View>
+      {optionsAreOpened ? (
+        <EqualiserOptionsModal
+          isVisible={optionsAreOpened}
+          onClose={() => setOptionsAreOpened(false)}
           equaliserData={equaliserData}
         />
-      </View>
-      <EqualiserOptionsModal
-        isVisible={optionsAreOpened}
-        onClose={() => setOptionsAreOpened(false)}
-        equaliserData={equaliserData}
-      />
+      ) : null}
     </>
   );
 };
@@ -343,6 +347,10 @@ const styles = StyleSheet.create({
   transcriptionText: {
     fontSize: 13,
     fontWeight: "600",
+    backgroundColor: "#ffffff88",
+    textAlign: "center",
+    padding: 10,
+    borderRadius: 8,
   },
   iconsContainer: {
     flex: 2,
