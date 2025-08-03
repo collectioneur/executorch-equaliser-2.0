@@ -462,3 +462,5 @@ export default function Equaliser(props: any) {
 
   return <Canvas ref={ref} style={{ width: "100%", height: "100%" }} />;
 }
+
+//  equaliser component
